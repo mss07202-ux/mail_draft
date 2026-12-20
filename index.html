@@ -1,0 +1,773 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>メール下書きジェネレーター</title>
+<style>
+:root{
+--bg:#eef2f6; --panel:#ffffff; --panel2:#f4f7fa; --ink:#1b2733; --sub:#5a6b7a;
+--line:#d7e0e8; --accent:#0f6cbd; --accent-ink:#ffffff; --accent-soft:#e3effa;
+--danger:#b3261e; --danger-soft:#fdecea; --ok:#1c7c43; --warn:#8a5a00; --warn-soft:#fff4d6;
+--shadow:0 1px 3px rgba(20,40,60,.10);
+}
+@media (prefers-color-scheme: dark){
+:root{
+--bg:#10161c; --panel:#1a232d; --panel2:#141c24; --ink:#e8eef4; --sub:#9db0c0;
+--line:#2c3a47; --accent:#4aa3e8; --accent-ink:#0b1622; --accent-soft:#17334d;
+--danger:#ff8a80; --danger-soft:#3d1d1a; --ok:#6fd598; --warn:#ffd479; --warn-soft:#3a2f14;
+--shadow:none;
+}
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+margin:0; background:var(--bg); color:var(--ink);
+font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Yu Gothic UI","Yu Gothic",Meiryo,system-ui,sans-serif;
+font-size:15px; line-height:1.6;
+padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+}
+button,input,textarea,select{font:inherit;color:inherit}
+button{min-height:40px;cursor:pointer}
+.wrap{max-width:1120px;margin:0 auto;padding:14px 14px 28px}
+
+/* ---------- toolbar ---------- */
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.toolbar>.spacer{flex:1}
+.saved{color:var(--sub);font-size:12.5px;white-space:nowrap}
+.btn{
+border:1px solid var(--line);background:var(--panel);border-radius:9px;
+padding:8px 14px;font-weight:600;box-shadow:var(--shadow);
+}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.danger{color:var(--danger)}
+.btn.danger.armed{background:var(--danger);border-color:var(--danger);color:#fff}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+label.btn{display:inline-flex;align-items:center;min-height:40px}
+input[type=file].hidden{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+
+/* ---------- layout ---------- */
+.layout{display:grid;grid-template-columns:300px 1fr;gap:14px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
+.list-panel{padding:12px;position:sticky;top:12px}
+.list-head{display:flex;align-items:baseline;gap:8px;margin:2px 2px 10px}
+.list-head h2{font-size:15px;margin:0}
+.list-head>.count{color:var(--sub);font-size:12.5px}
+.search{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);margin-bottom:10px}
+.tpl-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:62vh;overflow:auto}
+.tpl-item{
+width:100%;text-align:left;border:1px solid var(--line);background:var(--panel2);
+border-radius:10px;padding:9px 11px;display:block;
+}
+.tpl-item:hover{border-color:var(--accent)}
+.tpl-item.selected{background:var(--accent-soft);border-color:var(--accent)}
+.tpl-item>.t-name{font-weight:700;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tpl-item>.t-sub{display:block;color:var(--sub);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.list-empty{color:var(--sub);font-size:13.5px;padding:10px 4px}
+
+/* ---------- editor ---------- */
+.editor{padding:16px}
+.editor-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px}
+.editor-head h2{font-size:15px;margin:0;flex:1;min-width:120px}
+.field{margin-top:12px}
+.field label{display:block;font-weight:700;font-size:13.5px;margin-bottom:4px}
+.field label>.opt{color:var(--sub);font-weight:400;font-size:12px;margin-left:6px}
+.field input[type=text],.field textarea{
+width:100%;border:1px solid var(--line);border-radius:9px;background:var(--panel2);
+padding:10px 11px;
+}
+.field textarea{min-height:300px;resize:vertical;line-height:1.75}
+.field input:focus,.field textarea:focus,.search:focus{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent)}
+.hint{color:var(--sub);font-size:12.5px;margin-top:4px}
+.addr-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.body-meta{display:flex;justify-content:space-between;color:var(--sub);font-size:12.5px;margin-top:4px}
+
+.msg{display:none;border-radius:10px;padding:10px 12px;margin-top:14px;font-size:14px}
+.msg.show{display:block}
+.msg.error{background:var(--danger-soft);color:var(--danger);border:1px solid var(--danger)}
+.msg.warn{background:var(--warn-soft);color:var(--warn);border:1px solid var(--warn)}
+.msg.ok{background:var(--accent-soft);border:1px solid var(--accent)}
+
+.actions{margin-top:16px}
+.actions>.row{display:flex;flex-wrap:wrap;gap:8px}
+.actions>.row>.btn.big{flex:1 1 220px;padding:12px 16px;font-size:16px;border-radius:11px}
+.actions>.row>.btn.sub{flex:1 1 150px;padding:11px 12px;border-radius:11px}
+.howto{margin-top:14px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:13.5px}
+.howto h3{margin:0 0 6px;font-size:14px}
+.howto ul{margin:0;padding-left:1.25em}
+.howto li{margin:3px 0}
+.empty-editor{text-align:center;color:var(--sub);padding:48px 16px}
+.empty-editor>.btn{margin-top:12px}
+
+/* import chooser */
+.import-box{display:none;margin-bottom:12px;border:1px solid var(--accent);background:var(--accent-soft);border-radius:12px;padding:12px 14px}
+.import-box.show{display:block}
+.import-box p{margin:0 0 10px}
+.import-box>.row{display:flex;flex-wrap:wrap;gap:8px}
+
+/* drag overlay */
+.drop-overlay{
+display:none;position:fixed;inset:0;z-index:50;background:rgba(15,108,189,.16);
+border:3px dashed var(--accent);align-items:center;justify-content:center;
+font-size:18px;font-weight:700;color:var(--accent);pointer-events:none;text-align:center;padding:20px;
+}
+.drop-overlay.show{display:flex}
+
+.toast{
+position:fixed;left:50%;transform:translateX(-50%) translateY(16px);opacity:0;pointer-events:none;
+bottom:calc(18px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:999px;font-weight:600;
+transition:opacity.18s,transform.18s;z-index:60;max-width:92vw;text-align:center;
+}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+@media (prefers-reduced-motion: reduce){.toast{transition:none}}
+
+@media (max-width:760px){
+.layout{grid-template-columns:1fr}
+.list-panel{position:static}
+.tpl-list{max-height:240px}
+.addr-row{grid-template-columns:1fr}
+.field textarea{min-height:240px}
+.editor{padding:13px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="toolbar">
+<button type="button" class="btn primary" id="btnNew">＋ 新規テンプレート</button>
+<button type="button" class="btn" id="btnExport">JSONを書き出す</button>
+<label class="btn" for="fileImport">JSONを読み込む</label>
+<input type="file" id="fileImport" class="hidden" accept=".json,application/json">
+<span class="spacer"></span>
+<span class="saved" id="savedNote" aria-live="polite"></span>
+</div>
+
+<div class="import-box" id="importBox" role="dialog" aria-label="読み込み方法の選択">
+<p id="importText"></p>
+<div class="row">
+<button type="button" class="btn primary" id="btnImportAdd">今のものに追加する</button>
+<button type="button" class="btn" id="btnImportReplace">全部置き換える</button>
+<button type="button" class="btn" id="btnImportCancel">キャンセル</button>
+</div>
+</div>
+
+<div class="layout">
+<section class="panel list-panel" aria-label="テンプレート一覧">
+<div class="list-head"><h2>テンプレート</h2><span class="count" id="tplCount"></span></div>
+<input type="text" class="search" id="search" placeholder="名前・件名・宛先で検索" aria-label="テンプレートを検索">
+<ul class="tpl-list" id="tplList"></ul>
+<div class="list-empty" id="listEmpty" hidden></div>
+</section>
+
+<section class="panel editor" aria-label="テンプレート編集">
+<div id="editorBody">
+<div class="editor-head">
+<h2>内容を編集</h2>
+<button type="button" class="btn" id="btnDuplicate">複製</button>
+<button type="button" class="btn danger" id="btnDelete">削除</button>
+</div>
+
+<div class="field">
+<label for="fName">テンプレート名</label>
+<input type="text" id="fName" placeholder="例：市役所提出用" autocomplete="off">
+</div>
+<div class="field">
+<label for="fTo">宛先（To）</label>
+<input type="text" id="fTo" placeholder="例：tantou@example.jp" autocomplete="off" inputmode="email">
+<div class="hint">複数あるときはカンマ（,）かセミコロン（;）で区切ってください。</div>
+</div>
+<div class="addr-row">
+<div class="field">
+<label for="fCc">CC<span class="opt">任意</span></label>
+<input type="text" id="fCc" placeholder="例：cc@example.jp" autocomplete="off" inputmode="email">
+</div>
+<div class="field">
+<label for="fBcc">BCC<span class="opt">任意</span></label>
+<input type="text" id="fBcc" placeholder="例：bcc@example.jp" autocomplete="off" inputmode="email">
+</div>
+</div>
+<div class="field">
+<label for="fSubject">件名</label>
+<input type="text" id="fSubject" placeholder="例：&#12304;提出&#12305;○○について" autocomplete="off">
+</div>
+<div class="field">
+<label for="fBody">本文</label>
+<textarea id="fBody" placeholder="本文を入力してください"></textarea>
+<div class="body-meta"><span>入力すると自動で保存されます</span><span id="bodyCount"></span></div>
+</div>
+
+<div class="msg" id="msg" role="alert"></div>
+
+<div class="actions">
+<div class="row">
+<button type="button" class="btn primary big" id="btnMailto">Outlookで下書きを開く</button>
+<button type="button" class="btn big" id="btnEml">.emlを保存して開く</button>
+</div>
+<div class="row" style="margin-top:8px">
+<button type="button" class="btn sub" id="btnCopyBody">本文をコピー</button>
+<button type="button" class="btn sub" id="btnCopyAll">件名＋本文をコピー</button>
+</div>
+</div>
+
+<div class="howto">
+<h3>開き方は2通りあります</h3>
+<ul>
+<li><strong>Outlookで下書きを開く</strong>：既定のメールアプリ（Outlookに設定していればOutlook）が、宛先・件名・本文入りの下書き状態で開きます。手軽ですが、本文がとても長いと途中で切れることがあります。</li>
+<li><strong>.emlを保存して開く</strong>：下書きファイル（.eml）をダウンロードします。保存したファイルをダブルクリックするとOutlookで下書きとして開けます。本文が長いときはこちらが確実です。</li>
+<li>どちらも<strong>添付ファイルは付けられません</strong>。開いた下書きに、あとから手で添付してください。</li>
+<li>テンプレートはこのブラウザ内に自動保存されます。別のPCへ移すときや念のための控えには「JSONを書き出す」を使ってください（読み込みはボタン・ドラッグ＆ドロップ・貼り付けのどれでもできます）。</li>
+</ul>
+</div>
+</div>
+
+<div class="empty-editor" id="emptyEditor" hidden>
+<p>テンプレートがありません。</p>
+<button type="button" class="btn primary" id="btnNew2">＋ 新規テンプレートを作る</button>
+</div>
+</section>
+</div>
+</div>
+
+<div class="drop-overlay" id="dropOverlay">JSONファイルをドロップして読み込む</div>
+<div class="toast" id="toast" aria-live="polite"></div>
+
+<script>
+(function(){
+"use strict";
+var STORAGE_KEY = "mail-draft-generator-v1";
+
+var els = {};
+["btnNew","btnNew2","btnExport","fileImport","savedNote","importBox","importText",
+"btnImportAdd","btnImportReplace","btnImportCancel","tplList","tplCount","listEmpty",
+"search","editorBody","emptyEditor","btnDuplicate","btnDelete",
+"fName","fTo","fCc","fBcc","fSubject","fBody","bodyCount","msg",
+"btnMailto","btnEml","btnCopyBody","btnCopyAll","dropOverlay","toast"
+].forEach(function(id){ els[id] = document.getElementById(id);});
+
+var state = { templates: [], selectedId: null};
+var storageOK = true;
+var pendingImport = null;
+var deleteArmed = false, deleteTimer = null;
+var toastTimer = null;
+
+function uid(){ return "t" + Date.now().toString(36) + Math.random().toString(36).slice(2,8);}
+function nowISO(){ return new Date().toISOString();}
+
+function sampleTemplate(){
+return {
+id: uid(),
+name: "市役所提出用（サンプル）",
+to: "", cc: "", bcc: "",
+subject: "\u3010提出\u3011○○について",
+body: "○○市役所 ○○課\n○○様\n\nいつもお世話になっております。\n枚方市総合文化芸術センターの○○です。\n\n標記の件につきまして、下記のとおり提出いたします。\nご確認のほど、よろしくお願いいたします。\n\n記\n\n1. 件名：○○について\n2. 内容：\n\n以上\n\n――――――――――――――――\n枚方市総合文化芸術センター\n○○ ○○\nTEL：000-000-0000\nE-mail：○○@example.jp\n――――――――――――――――",
+updatedAt: nowISO()
+};
+}
+
+function sanitizeTemplate(raw){
+if(!raw || typeof raw!== "object") return null;
+function s(v){ return typeof v === "string"? v: "";}
+return {
+id: (typeof raw.id === "string" && raw.id)? raw.id: uid(),
+name: s(raw.name) || "名称未設定",
+to: s(raw.to), cc: s(raw.cc), bcc: s(raw.bcc),
+subject: s(raw.subject), body: s(raw.body),
+updatedAt: s(raw.updatedAt) || nowISO()
+};
+}
+
+function load(){
+var raw = null;
+try { raw = localStorage.getItem(STORAGE_KEY);}
+catch(e){ storageOK = false;}
+if(raw){
+try{
+var data = JSON.parse(raw);
+var list = Array.isArray(data)? data: data.templates;
+if(Array.isArray(list)){
+state.templates = list.map(sanitizeTemplate).filter(Boolean);
+state.selectedId = data.selectedId || null;
+}
+}catch(e){ /* 壊れていたらサンプルから */}
+}
+if(state.templates.length === 0){
+var s = sampleTemplate();
+state.templates = [s];
+state.selectedId = s.id;
+save(false);
+}
+if(!state.templates.some(function(t){ return t.id === state.selectedId;})){
+state.selectedId = state.templates.length? state.templates[0].id: null;
+}
+}
+
+function save(showNote){
+if(!storageOK){
+els.savedNote.textContent = "この環境では自動保存できません。JSONを書き出して保存してください";
+return;
+}
+try{
+localStorage.setItem(STORAGE_KEY, JSON.stringify({
+version: 1, templates: state.templates, selectedId: state.selectedId
+}));
+if(showNote!== false){
+var d = new Date();
+var hh = ("0"+d.getHours()).slice(-2), mm = ("0"+d.getMinutes()).slice(-2);
+els.savedNote.textContent = "自動保存済み " + hh + ":" + mm;
+}
+}catch(e){
+storageOK = false;
+els.savedNote.textContent = "自動保存に失敗しました。JSONを書き出して保存してください";
+}
+}
+
+function selected(){
+for(var i=0;i<state.templates.length;i++){
+if(state.templates[i].id === state.selectedId) return state.templates[i];
+}
+return null;
+}
+
+function toast(text){
+els.toast.textContent = text;
+els.toast.classList.add("show");
+clearTimeout(toastTimer);
+toastTimer = setTimeout(function(){ els.toast.classList.remove("show");}, 2400);
+}
+
+function showMsg(kind, text){
+els.msg.className = "msg show " + kind;
+els.msg.textContent = text;
+}
+function clearMsg(){ els.msg.className = "msg"; els.msg.textContent = "";}
+
+/* ---------- list ---------- */
+function renderList(){
+var q = els.search.value.trim().toLowerCase();
+els.tplList.innerHTML = "";
+var shown = 0;
+state.templates.forEach(function(t){
+if(q){
+var hay = (t.name + " " + t.subject + " " + t.to).toLowerCase();
+if(hay.indexOf(q) === -1) return;
+}
+shown++;
+var li = document.createElement("li");
+var btn = document.createElement("button");
+btn.type = "button";
+btn.className = "tpl-item" + (t.id === state.selectedId? " selected": "");
+var name = document.createElement("span");
+name.className = "t-name";
+name.textContent = t.name || "名称未設定";
+var sub = document.createElement("span");
+sub.className = "t-sub";
+sub.textContent = t.subject || t.to || "（件名・宛先なし）";
+btn.appendChild(name); btn.appendChild(sub);
+btn.addEventListener("click", function(){
+state.selectedId = t.id;
+disarmDelete(); clearMsg();
+save(false); renderAll();
+});
+li.appendChild(btn);
+els.tplList.appendChild(li);
+});
+els.tplCount.textContent = state.templates.length + "件";
+if(shown === 0){
+els.listEmpty.hidden = false;
+els.listEmpty.textContent = state.templates.length === 0
+? "テンプレートがありません。「＋ 新規テンプレート」から作ってください。"
+: "検索に合うテンプレートがありません。";
+} else {
+els.listEmpty.hidden = true;
+}
+}
+
+/* ---------- editor ---------- */
+var fields = [
+["fName","name"],["fTo","to"],["fCc","cc"],["fBcc","bcc"],
+["fSubject","subject"],["fBody","body"]
+];
+function renderEditor(){
+var t = selected();
+els.editorBody.hidden =!t;
+els.emptyEditor.hidden =!!t;
+if(!t) return;
+fields.forEach(function(pair){
+if(document.activeElement!== els[pair[0]]){
+els[pair[0]].value = t[pair[1]] || "";
+}
+});
+els.bodyCount.textContent = (t.body || "").length + "文字";
+}
+function renderAll(){ renderList(); renderEditor();}
+
+fields.forEach(function(pair){
+els[pair[0]].addEventListener("input", function(){
+var t = selected(); if(!t) return;
+t[pair[1]] = els[pair[0]].value;
+t.updatedAt = nowISO();
+save(true);
+renderList();
+if(pair[1] === "body") els.bodyCount.textContent = t.body.length + "文字";
+});
+});
+
+els.search.addEventListener("input", renderList);
+
+/* ---------- add / duplicate / delete ---------- */
+function addTemplate(tpl, afterId){
+if(afterId){
+var idx = state.templates.findIndex(function(t){ return t.id === afterId;});
+state.templates.splice(idx + 1, 0, tpl);
+} else {
+state.templates.push(tpl);
+}
+state.selectedId = tpl.id;
+disarmDelete(); clearMsg();
+save(true); renderAll();
+els.fName.focus(); els.fName.select();
+}
+function newTemplate(){
+addTemplate({
+id: uid(), name: "新しいテンプレート", to: "", cc: "", bcc: "",
+subject: "", body: "", updatedAt: nowISO()
+});
+}
+els.btnNew.addEventListener("click", newTemplate);
+els.btnNew2.addEventListener("click", newTemplate);
+
+els.btnDuplicate.addEventListener("click", function(){
+var t = selected(); if(!t) return;
+var copy = JSON.parse(JSON.stringify(t));
+copy.id = uid();
+copy.name = (t.name || "名称未設定") + "（コピー）";
+copy.updatedAt = nowISO();
+addTemplate(copy, t.id);
+toast("複製しました");
+});
+
+function disarmDelete(){
+deleteArmed = false;
+clearTimeout(deleteTimer);
+els.btnDelete.classList.remove("armed");
+els.btnDelete.textContent = "削除";
+}
+els.btnDelete.addEventListener("click", function(){
+var t = selected(); if(!t) return;
+if(!deleteArmed){
+deleteArmed = true;
+els.btnDelete.classList.add("armed");
+els.btnDelete.textContent = "本当に削除する";
+showMsg("warn", "「" + (t.name || "名称未設定") + "」を削除します。よければもう一度「本当に削除する」を押してください。");
+deleteTimer = setTimeout(function(){ disarmDelete(); clearMsg();}, 5000);
+return;
+}
+var idx = state.templates.findIndex(function(x){ return x.id === t.id;});
+state.templates.splice(idx, 1);
+var next = state.templates[Math.min(idx, state.templates.length - 1)];
+state.selectedId = next? next.id: null;
+disarmDelete(); clearMsg();
+save(true); renderAll();
+toast("削除しました");
+});
+
+/* ---------- addresses / validation ---------- */
+function parseAddresses(str){
+return (str || "").split(/[,;]/).map(function(s){ return s.trim();}).filter(Boolean);
+}
+function validate(t){
+var to = parseAddresses(t.to);
+if(to.length === 0){
+return { field: els.fTo, message: "宛先（To）が空です。送信先のメールアドレスを入力してから開いてください。"};
+}
+var groups = [["宛先（To）", to, els.fTo],
+["CC", parseAddresses(t.cc), els.fCc],
+["BCC", parseAddresses(t.bcc), els.fBcc]];
+for(var i=0;i<groups.length;i++){
+var bad = groups[i][1].filter(function(a){ return!/^[^\s@,;]+@[^\s@,;]+$/.test(a);});
+if(bad.length){
+return { field: groups[i][2],
+message: groups[i][0] + "の「" + bad.join("、") + "」はメールアドレスの形になっていません。確認してください。"};
+}
+}
+return null;
+}
+function checkOrShow(t){
+var err = validate(t);
+if(err){
+showMsg("error", err.message);
+err.field.focus();
+err.field.scrollIntoView({ block: "center", behavior: "smooth"});
+return false;
+}
+clearMsg();
+return true;
+}
+
+/* ---------- mailto ---------- */
+function encodeAddrList(list){
+return list.map(function(a){
+return encodeURIComponent(a).replace(/%40/g, "@");
+}).join(",");
+}
+function buildMailto(t){
+var params = [];
+var cc = parseAddresses(t.cc), bcc = parseAddresses(t.bcc);
+if(cc.length) params.push("cc=" + encodeAddrList(cc));
+if(bcc.length) params.push("bcc=" + encodeAddrList(bcc));
+if(t.subject) params.push("subject=" + encodeURIComponent(t.subject));
+if(t.body){
+var body = t.body.replace(/\r\n|\r/g, "\n");
+params.push("body=" + encodeURIComponent(body).replace(/%0A/g, "%0D%0A"));
+}
+return "mailto:" + encodeAddrList(parseAddresses(t.to)) +
+(params.length? "?" + params.join("&"): "");
+}
+
+els.btnMailto.addEventListener("click", function(){
+var t = selected(); if(!t) return;
+if(!checkOrShow(t)) return;
+var url = buildMailto(t);
+if(url.length > 2000){
+showMsg("warn", "本文が長いため、メールアプリ側で途中で切れることがあります。切れた場合は「.emlを保存して開く」を使ってください。");
+}
+var a = document.createElement("a"); a.href = url; document.body.appendChild(a); a.click(); a.remove();
+});
+
+/* ----------.eml ---------- */
+function utf8Bytes(str){
+if(window.TextEncoder) return new TextEncoder().encode(str);
+var bin = unescape(encodeURIComponent(str));
+var arr = new Uint8Array(bin.length);
+for(var i=0;i<bin.length;i++) arr[i] = bin.charCodeAt(i);
+return arr;
+}
+function bytesToBase64(bytes){
+var bin = "", CHUNK = 0x8000;
+for(var i=0;i<bytes.length;i+=CHUNK){
+bin += String.fromCharCode.apply(null, bytes.subarray(i, i+CHUNK));
+}
+return btoa(bin);
+}
+function wrap76(b64){
+return b64.replace(/(.{76})/g, "$1\r\n").replace(/\r\n$/, "");
+}
+function encodeSubject(subject){
+if(!subject) return "";
+if(/^[\x00-\x7F]*$/.test(subject)) return subject;
+// UTF-8の文字を割らないよう、42バイト以内の塊ごとに encoded-word 化
+var words = [], cur = "", curBytes = 0;
+var chars = Array.from(subject);
+for(var i=0;i<chars.length;i++){
+var len = utf8Bytes(chars[i]).length;
+if(curBytes + len > 42 && cur){
+words.push(cur); cur = ""; curBytes = 0;
+}
+cur += chars[i]; curBytes += len;
+}
+if(cur) words.push(cur);
+return words.map(function(w){
+return "=?UTF-8?B?" + bytesToBase64(utf8Bytes(w)) + "?=";
+}).join("\r\n ");
+}
+function buildEml(t){
+var lines = [];
+lines.push("To: " + parseAddresses(t.to).join(", "));
+var cc = parseAddresses(t.cc), bcc = parseAddresses(t.bcc);
+if(cc.length) lines.push("Cc: " + cc.join(", "));
+if(bcc.length) lines.push("Bcc: " + bcc.join(", "));
+lines.push("Subject: " + encodeSubject(t.subject || ""));
+lines.push("X-Unsent: 1");
+lines.push("MIME-Version: 1.0");
+lines.push('Content-Type: text/plain; charset="utf-8"');
+lines.push("Content-Transfer-Encoding: base64");
+lines.push("");
+var body = (t.body || "").replace(/\r\n|\r/g, "\n").replace(/\n/g, "\r\n");
+lines.push(wrap76(bytesToBase64(utf8Bytes(body))));
+return lines.join("\r\n") + "\r\n";
+}
+function safeFilename(name, fallback){
+var s = (name || "").replace(/[\\\/:*?"<>|\u0000-\u001F]/g, "_").trim();
+if(!s) s = fallback;
+return s.slice(0, 60);
+}
+function download(filename, content, type){
+var blob = new Blob([content], { type: type});
+var url = URL.createObjectURL(blob);
+var a = document.createElement("a");
+a.href = url; a.download = filename;
+document.body.appendChild(a);
+a.click();
+a.remove();
+setTimeout(function(){ URL.revokeObjectURL(url);}, 4000);
+}
+
+els.btnEml.addEventListener("click", function(){
+var t = selected(); if(!t) return;
+if(!checkOrShow(t)) return;
+download(safeFilename(t.name, "mail-draft") + ".eml", buildEml(t), "message/rfc822");
+toast(".emlを保存しました。ダブルクリックでOutlookの下書きとして開けます");
+});
+
+/* ---------- copy ---------- */
+function copyText(text, doneMessage){
+function fallback(){
+var ta = document.createElement("textarea");
+ta.value = text;
+ta.style.position = "fixed"; ta.style.opacity = "0";
+document.body.appendChild(ta);
+ta.select();
+var ok = false;
+try { ok = document.execCommand("copy");} catch(e){}
+ta.remove();
+if(ok) toast(doneMessage);
+else showMsg("error", "コピーできませんでした。本文欄を選択して手でコピーしてください。");
+}
+if(navigator.clipboard && navigator.clipboard.writeText){
+navigator.clipboard.writeText(text).then(function(){
+toast(doneMessage);
+}, fallback);
+} else {
+fallback();
+}
+}
+els.btnCopyBody.addEventListener("click", function(){
+var t = selected(); if(!t) return;
+if(!t.body){ showMsg("error", "本文が空です。コピーする本文を入力してください。"); els.fBody.focus(); return;}
+clearMsg();
+copyText(t.body, "本文をコピーしました");
+});
+els.btnCopyAll.addEventListener("click", function(){
+var t = selected(); if(!t) return;
+if(!t.subject &&!t.body){
+showMsg("error", "件名も本文も空です。コピーする内容を入力してください。");
+els.fSubject.focus(); return;
+}
+clearMsg();
+copyText("件名：" + (t.subject || "") + "\n\n" + (t.body || ""), "件名＋本文をコピーしました");
+});
+
+/* ---------- JSON export / import ---------- */
+els.btnExport.addEventListener("click", function(){
+if(state.templates.length === 0){
+toast("書き出すテンプレートがありません");
+return;
+}
+var d = new Date();
+var stamp = d.getFullYear() + ("0"+(d.getMonth()+1)).slice(-2) + ("0"+d.getDate()).slice(-2);
+download("mail-templates-" + stamp + ".json", JSON.stringify({
+app: "mail-draft-generator", version: 1,
+exportedAt: nowISO(), templates: state.templates
+}, null, 2), "application/json");
+toast("JSONを書き出しました（" + state.templates.length + "件）");
+});
+
+function readFileText(file){
+if(file.text) return file.text();
+return new Promise(function(resolve, reject){
+var r = new FileReader();
+r.onload = function(){ resolve(r.result);};
+r.onerror = reject;
+r.readAsText(file);
+});
+}
+function importFromFile(file){
+if(!file) return;
+readFileText(file).then(function(text){
+var data;
+try { data = JSON.parse(text);}
+catch(e){
+showMsg("error", "「" + file.name + "」はJSONとして読み取れませんでした。このツールで書き出したJSONファイルを選んでください。");
+return;
+}
+var list = Array.isArray(data)? data: data.templates;
+if(!Array.isArray(list)){
+showMsg("error", "「" + file.name + "」の中にテンプレートが見つかりませんでした。");
+return;
+}
+var templates = list.map(sanitizeTemplate).filter(Boolean);
+if(templates.length === 0){
+showMsg("error", "「" + file.name + "」の中に読み込めるテンプレートがありませんでした。");
+return;
+}
+pendingImport = templates;
+els.importText.textContent =
+"「" + file.name + "」から" + templates.length + "件のテンプレートを読み込みました。どうしますか？";
+els.importBox.classList.add("show");
+els.importBox.scrollIntoView({ block: "center", behavior: "smooth"});
+}, function(){
+showMsg("error", "「" + file.name + "」を読み取れませんでした。もう一度選んでください。");
+});
+}
+function closeImport(){
+pendingImport = null;
+els.importBox.classList.remove("show");
+}
+els.btnImportAdd.addEventListener("click", function(){
+if(!pendingImport) return;
+pendingImport.forEach(function(t){ t.id = uid();});
+state.templates = state.templates.concat(pendingImport);
+state.selectedId = pendingImport[0].id;
+var n = pendingImport.length;
+closeImport(); clearMsg(); save(true); renderAll();
+toast(n + "件を追加しました");
+});
+els.btnImportReplace.addEventListener("click", function(){
+if(!pendingImport) return;
+state.templates = pendingImport;
+state.selectedId = pendingImport[0].id;
+var n = pendingImport.length;
+closeImport(); clearMsg(); save(true); renderAll();
+toast(n + "件に置き換えました");
+});
+els.btnImportCancel.addEventListener("click", closeImport);
+
+els.fileImport.addEventListener("change", function(){
+importFromFile(els.fileImport.files[0]);
+els.fileImport.value = "";
+});
+
+/* drop anywhere / paste files */
+var dragDepth = 0;
+window.addEventListener("dragenter", function(e){
+e.preventDefault();
+dragDepth++;
+els.dropOverlay.classList.add("show");
+});
+window.addEventListener("dragover", function(e){ e.preventDefault();});
+window.addEventListener("dragleave", function(e){
+dragDepth = Math.max(0, dragDepth - 1);
+if(dragDepth === 0) els.dropOverlay.classList.remove("show");
+});
+window.addEventListener("drop", function(e){
+e.preventDefault();
+dragDepth = 0;
+els.dropOverlay.classList.remove("show");
+var files = e.dataTransfer && e.dataTransfer.files;
+if(!files || files.length === 0){
+showMsg("error", "ドロップされたものからファイルを受け取れませんでした。「JSONを読み込む」ボタンから選んでください。");
+return;
+}
+importFromFile(files[0]);
+});
+window.addEventListener("paste", function(e){
+var files = e.clipboardData && e.clipboardData.files;
+if(files && files.length > 0){
+e.preventDefault();
+importFromFile(files[0]);
+}
+/* テキストの貼り付けは通常どおり */
+});
+
+load();
+renderAll();
+if(storageOK) els.savedNote.textContent = "入力すると自動で保存されます";
+})();
+</script>
+</body>
+</html>
